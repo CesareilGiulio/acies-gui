@@ -1,0 +1,3 @@
+Metti qui gli eseguibili dei motori UCI (per esempio acies.exe, acies-rete5.exe).
+All'avvio viene caricato il più recente; dalla tendina in alto si sceglie un altro.
+Dopo aver aggiunto un file, premi il pulsante ⟳ accanto alla tendina.

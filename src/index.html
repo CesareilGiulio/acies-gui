@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Acies</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --text: #1d1d1f; --muted: #6b6b70; --line: #e2e0db;
+    --light: #ebe3d2; --dark: #b58c66; --accent: #2f6fdb; --sel: rgba(47,111,219,.45);
+    --last: rgba(235,200,60,.45); --check: rgba(220,50,50,.65);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #1b1b1d; --panel: #242427; --text: #ececef; --muted: #9a9aa0; --line: #34343a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
+  main { display: flex; gap: 20px; padding: 18px; align-items: flex-start; justify-content: center; }
+  button, select, input { font: inherit; color: inherit; }
+  button { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  select, input { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
+
+  #wrap { position: relative; width: min(84vh, 600px); flex: none; }
+  #board { display: grid; grid-template: repeat(8, minmax(0, 1fr)) / repeat(8, minmax(0, 1fr)); width: 100%; aspect-ratio: 1; border-radius: 4px; overflow: hidden; user-select: none; }
+  .sq { position: relative; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .sq.l { background: var(--light); } .sq.d { background: var(--dark); }
+  .sq.last::before, .sq.sel::before, .sq.check::before { content: ""; position: absolute; inset: 0; }
+  .sq.last::before { background: var(--last); }
+  .sq.sel::before { background: var(--sel); }
+  .sq.check::before { background: radial-gradient(circle, var(--check) 30%, transparent 75%); }
+  .sq.dot::after { content: ""; position: absolute; width: 28%; height: 28%; border-radius: 50%; background: rgba(0,0,0,.22); }
+  .sq.ring::after { content: ""; position: absolute; inset: 4%; border-radius: 50%; border: 5px solid rgba(0,0,0,.22); }
+  .pc { position: relative; z-index: 1; font-size: min(7.4vh, 53px); line-height: 1; font-family: "Segoe UI Symbol", "DejaVu Sans", serif; }
+  .pc.w { color: #fff; -webkit-text-stroke: 1.4px #222; }
+  .pc.b { color: #151515; }
+  .co { position: absolute; font-size: 11px; font-weight: 600; opacity: .75; pointer-events: none; }
+  .co.f { right: 3px; bottom: 1px; } .co.r { left: 3px; top: 1px; }
+  .sq.l .co { color: var(--dark); } .sq.d .co { color: var(--light); }
+  #arrow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+  #promo { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; gap: 8px; background: rgba(0,0,0,.35); z-index: 3; }
+  #promo button { font-size: 44px; line-height: 1; padding: 6px 12px; font-family: "Segoe UI Symbol", serif; }
+
+  #side { width: 340px; display: flex; flex-direction: column; gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .row > label { color: var(--muted); }
+  .grow { flex: 1; min-width: 0; }
+  .muted { color: var(--muted); }
+  .err { color: #d33; }
+  #status { font-weight: 600; font-size: 15px; }
+  #eval { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  #pv, #moves { font-family: "Segoe UI Symbol", "Segoe UI", sans-serif; }
+  #moves { max-height: 150px; overflow-y: auto; line-height: 1.7; }
+  #moves .n { color: var(--muted); margin-right: 2px; }
+  #moves span.m { margin-right: 8px; }
+  #fen { width: 100%; font-family: Consolas, monospace; font-size: 12px; }
+  #palette button { font-size: 26px; width: 40px; height: 40px; padding: 0; line-height: 1; font-family: "Segoe UI Symbol", serif; }
+  #palette button.on { border: 2px solid var(--accent); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div id="wrap">
+    <div id="board"></div>
+    <svg id="arrow" viewBox="0 0 8 8"></svg>
+    <div id="promo"></div>
+  </div>
+
+  <div id="side">
+    <div class="card">
+      <div class="row">
+        <label>Motore</label>
+        <select id="engine" class="grow"></select>
+        <button id="refresh" title="Rileggi la cartella motori">⟳</button>
+      </div>
+      <div id="engineName" class="muted"></div>
+      <div class="row">
+        <label>Il bot gioca</label>
+        <select id="botSide">
+          <option value="b">il nero</option>
+          <option value="w">il bianco</option>
+          <option value="-">nessuno (analisi)</option>
+        </select>
+        <label>tempo</label>
+        <input id="time" type="number" min="0.1" max="600" step="0.1" value="1" style="width:62px"> s
+      </div>
+    </div>
+
+    <div class="card">
+      <div id="status"></div>
+      <div class="row">
+        <button id="newGame">Nuova partita</button>
+        <button id="undo">Indietro</button>
+        <button id="flip">Gira</button>
+      </div>
+      <div class="row">
+        <button id="suggest" class="primary">Mossa del bot</button>
+        <button id="stop">Stop</button>
+        <button id="playBest" class="hidden">Gioca questa mossa</button>
+      </div>
+      <div id="analysis" class="hidden">
+        <div class="row"><span id="eval"></span><span id="evalText" class="muted"></span></div>
+        <div id="pv"></div>
+      </div>
+      <div id="moves"></div>
+    </div>
+
+    <div class="card">
+      <div class="row"><label>Posizione (FEN)</label></div>
+      <input id="fen" spellcheck="false">
+      <div class="row">
+        <button id="loadFen">Carica</button>
+        <button id="copyFen">Copia</button>
+        <button id="edit">Modifica posizione</button>
+      </div>
+      <div id="editor" class="hidden">
+        <div id="palette" class="row"></div>
+        <div class="row">
+          <label>Muove</label>
+          <select id="editTurn"><option value="w">il bianco</option><option value="b">il nero</option></select>
+          <button id="editClear">Svuota</button>
+          <button id="editStart">Iniziale</button>
+        </div>
+        <div class="row">
+          <button id="editDone" class="primary">Fatto</button>
+          <button id="editCancel">Annulla</button>
+        </div>
+      </div>
+      <div id="fenMsg" class="muted"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+"use strict";
+// ===================== Regole degli scacchi =====================
+// Case 0..63: indice = traversa*8 + colonna, a1 = 0, h8 = 63.
+// Pezzi: lettere FEN ('P' bianco, 'p' nero, '' casa vuota).
+
+const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+const F = s => s & 7, R = s => s >> 3;
+const sqName = s => "abcdefgh"[F(s)] + (R(s) + 1);
+const sqIndex = n => (n.charCodeAt(0) - 97) + (n.charCodeAt(1) - 49) * 8;
+const colorOf = p => (p ? (p === p.toUpperCase() ? "w" : "b") : null);
+const other = c => (c === "w" ? "b" : "w");
+const cased = (ch, c) => (c === "w" ? ch.toUpperCase() : ch);
+
+const KNIGHT = [[1,2],[2,1],[2,-1],[1,-2],[-1,-2],[-2,-1],[-2,1],[-1,2]];
+const KING = [[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];
+const ORTHO = [[1,0],[-1,0],[0,1],[0,-1]];
+const DIAG = [[1,1],[1,-1],[-1,1],[-1,-1]];
+
+function at(b, f, r) { return f >= 0 && f < 8 && r >= 0 && r < 8 ? b[r * 8 + f] : null; }
+
+/** La casa s è attaccata da pezzi del colore `by`? */
+function attacked(b, s, by) {
+  const f = F(s), r = R(s), back = by === "w" ? -1 : 1;
+  const P = cased("p", by), N = cased("n", by), B = cased("b", by), Rk = cased("r", by), Q = cased("q", by), K = cased("k", by);
+  if (at(b, f - 1, r + back) === P || at(b, f + 1, r + back) === P) return true;
+  for (const [df, dr] of KNIGHT) if (at(b, f + df, r + dr) === N) return true;
+  for (const [df, dr] of KING) if (at(b, f + df, r + dr) === K) return true;
+  const slide = (dirs, a, c) => dirs.some(([df, dr]) => {
+    for (let ff = f + df, rr = r + dr; ff >= 0 && ff < 8 && rr >= 0 && rr < 8; ff += df, rr += dr) {
+      const p = b[rr * 8 + ff];
+      if (p) return p === a || p === c;
+    }
+    return false;
+  });
+  return slide(ORTHO, Rk, Q) || slide(DIAG, B, Q);
+}
+
+const kingSq = (b, c) => b.indexOf(cased("k", c));
+const inCheck = st => attacked(st.b, kingSq(st.b, st.turn), other(st.turn));
+
+/** Mosse pseudo-legali (il re può restare sotto scacco: le filtra legalMoves). */
+function pseudoMoves(st) {
+  const { b, turn } = st, opp = other(turn), out = [];
+  for (let s = 0; s < 64; s++) {
+    const p = b[s];
+    if (colorOf(p) !== turn) continue;
+    const t = p.toLowerCase(), f = F(s), r = R(s);
+    const target = to => { const c = colorOf(b[to]); if (c !== turn) out.push({ from: s, to }); };
+    if (t === "p") {
+      const dir = turn === "w" ? 1 : -1, last = turn === "w" ? 7 : 0, home = turn === "w" ? 1 : 6;
+      const push = to => {
+        if (R(to) === last) for (const q of "qrbn") out.push({ from: s, to, promo: q });
+        else out.push({ from: s, to });
+      };
+      const one = s + 8 * dir;
+      if (!b[one]) {
+        push(one);
+        if (r === home && !b[one + 8 * dir]) out.push({ from: s, to: one + 8 * dir });
+      }
+      for (const df of [-1, 1]) {
+        if (f + df < 0 || f + df > 7) continue;
+        const to = (r + dir) * 8 + f + df;
+        if (colorOf(b[to]) === opp) push(to);
+        else if (to === st.ep) out.push({ from: s, to, ep: true });
+      }
+    } else if (t === "n" || t === "k") {
+      for (const [df, dr] of t === "n" ? KNIGHT : KING) {
+        if (at(b, f + df, r + dr) !== null) target((r + dr) * 8 + f + df);
+      }
+      if (t === "k") {
+        const base = turn === "w" ? 0 : 56, C = turn === "w" ? ["K", "Q"] : ["k", "q"], rook = cased("r", turn);
+        if (s === base + 4 && !attacked(b, s, opp)) {
+          if (st.castling.includes(C[0]) && !b[base + 5] && !b[base + 6] && b[base + 7] === rook
+              && !attacked(b, base + 5, opp) && !attacked(b, base + 6, opp))
+            out.push({ from: s, to: base + 6, castle: true });
+          if (st.castling.includes(C[1]) && !b[base + 3] && !b[base + 2] && !b[base + 1] && b[base] === rook
+              && !attacked(b, base + 3, opp) && !attacked(b, base + 2, opp))
+            out.push({ from: s, to: base + 2, castle: true });
+        }
+      }
+    } else {
+      const dirs = t === "r" ? ORTHO : t === "b" ? DIAG : ORTHO.concat(DIAG);
+      for (const [df, dr] of dirs) {
+        for (let ff = f + df, rr = r + dr; ff >= 0 && ff < 8 && rr >= 0 && rr < 8; ff += df, rr += dr) {
+          const to = rr * 8 + ff;
+          if (!b[to]) { out.push({ from: s, to }); continue; }
+          if (colorOf(b[to]) === opp) out.push({ from: s, to });
+          break;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function applyMove(st, m) {
+  const b = st.b.slice(), p = b[m.from], t = p.toLowerCase(), captured = b[m.to];
+  b[m.to] = m.promo ? cased(m.promo, st.turn) : p;
+  b[m.from] = "";
+  if (m.ep) b[m.to + (st.turn === "w" ? -8 : 8)] = "";
+  if (m.castle) {
+    const base = st.turn === "w" ? 0 : 56;
+    if (m.to === base + 6) { b[base + 5] = b[base + 7]; b[base + 7] = ""; }
+    else { b[base + 3] = b[base]; b[base] = ""; }
+  }
+  let c = st.castling;
+  if (t === "k") c = c.replace(st.turn === "w" ? /[KQ]/g : /[kq]/g, "");
+  for (const [sq, ch] of [[0, "Q"], [7, "K"], [56, "q"], [63, "k"]]) if (m.from === sq || m.to === sq) c = c.replace(ch, "");
+  return {
+    b, turn: other(st.turn), castling: c,
+    ep: t === "p" && Math.abs(m.to - m.from) === 16 ? (m.from + m.to) / 2 : -1,
+    half: t === "p" || captured || m.ep ? 0 : st.half + 1,
+    full: st.turn === "b" ? st.full + 1 : st.full,
+  };
+}
+
+function legalMoves(st) {
+  return pseudoMoves(st).filter(m => {
+    const n = applyMove(st, m);
+    return !attacked(n.b, kingSq(n.b, st.turn), n.turn);
+  });
+}
+
+const uciOf = m => sqName(m.from) + sqName(m.to) + (m.promo || "");
+const findMove = (st, uci) => legalMoves(st).find(m => uciOf(m) === uci);
+
+// Notazione con le figurine: ♘f3, exd5, O-O, e8=♕+
+const FIG = { k: "♔", q: "♕", r: "♖", b: "♗", n: "♘" };
+function san(st, m) {
+  const p = st.b[m.from], t = p.toLowerCase();
+  let s;
+  if (m.castle) s = F(m.to) === 6 ? "O-O" : "O-O-O";
+  else if (t === "p") {
+    s = (st.b[m.to] || m.ep ? "abcdefgh"[F(m.from)] + "x" : "") + sqName(m.to) + (m.promo ? "=" + FIG[m.promo] : "");
+  } else {
+    const rivals = legalMoves(st).filter(o => o.to === m.to && o.from !== m.from && st.b[o.from] === p);
+    let dis = "";
+    if (rivals.length) {
+      if (!rivals.some(o => F(o.from) === F(m.from))) dis = "abcdefgh"[F(m.from)];
+      else if (!rivals.some(o => R(o.from) === R(m.from))) dis = String(R(m.from) + 1);
+      else dis = sqName(m.from);
+    }
+    s = FIG[t] + dis + (st.b[m.to] ? "x" : "") + sqName(m.to);
+  }
+  const n = applyMove(st, m);
+  if (inCheck(n)) s += legalMoves(n).length ? "+" : "#";
+  return s;
+}
+
+/** Toglie gli arrocchi impossibili (re o torre non a posto). */
+function fixCastling(st) {
+  const b = st.b;
+  const ok = { K: b[4] === "K" && b[7] === "R", Q: b[4] === "K" && b[0] === "R", k: b[60] === "k" && b[63] === "r", q: b[60] === "k" && b[56] === "r" };
+  st.castling = [..."KQkq"].filter(c => st.castling.includes(c) && ok[c]).join("");
+}
+
+/** Errore in italiano se la posizione non è giocabile, altrimenti null. */
+function invalid(st) {
+  const count = p => st.b.filter(x => x === p).length;
+  if (count("K") !== 1 || count("k") !== 1) return "serve esattamente un re per parte";
+  for (let f = 0; f < 8; f++) if (/p/i.test(st.b[f]) || /p/i.test(st.b[56 + f])) return "non ci possono essere pedoni sulla prima o sull'ottava traversa";
+  if (attacked(st.b, kingSq(st.b, other(st.turn)), st.turn)) return "il re di chi non muove è sotto scacco";
+  return null;
+}
+
+function parseFen(fen) {
+  const parts = fen.trim().split(/\s+/);
+  const rows = (parts[0] || "").split("/");
+  if (rows.length !== 8) throw "servono 8 traverse separate da /";
+  const b = Array(64).fill("");
+  rows.forEach((row, i) => {
+    const r = 7 - i;
+    let f = 0;
+    for (const c of row) {
+      if (/[1-8]/.test(c)) f += +c;
+      else if (/[pnbrqk]/i.test(c) && f < 8) b[r * 8 + f++] = c;
+      else throw "carattere non valido: " + c;
+    }
+    if (f !== 8) throw "la traversa " + (r + 1) + " non ha 8 case";
+  });
+  const turn = parts[1] || "w";
+  if (turn !== "w" && turn !== "b") throw "il tratto deve essere w o b";
+  const st = {
+    b, turn,
+    castling: parts[2] && parts[2] !== "-" ? parts[2] : "",
+    ep: parts[3] && /^[a-h][36]$/.test(parts[3]) ? sqIndex(parts[3]) : -1,
+    half: parseInt(parts[4]) || 0,
+    full: parseInt(parts[5]) || 1,
+  };
+  fixCastling(st);
+  const e = invalid(st);
+  if (e) throw e;
+  return st;
+}
+
+function toFen(st) {
+  let rows = [];
+  for (let r = 7; r >= 0; r--) {
+    let row = "", empty = 0;
+    for (let f = 0; f < 8; f++) {
+      const p = st.b[r * 8 + f];
+      if (!p) { empty++; continue; }
+      if (empty) { row += empty; empty = 0; }
+      row += p;
+    }
+    rows.push(row + (empty || ""));
+  }
+  return [rows.join("/"), st.turn, st.castling || "-", st.ep >= 0 ? sqName(st.ep) : "-", st.half, st.full].join(" ");
+}
+
+/** Chiave per la triplice ripetizione (l'en passant conta solo se catturabile). */
+function key(st) {
+  const ep = st.ep >= 0 && legalMoves(st).some(m => m.ep) ? st.ep : -1;
+  return st.b.join(",") + st.turn + st.castling + ep;
+}
+
+function gameOver() {
+  const st = cur();
+  if (!legalMoves(st).length) return inCheck(st) ? "Scacco matto: vince il " + (st.turn === "w" ? "nero" : "bianco") : "Stallo: patta";
+  if (st.half >= 100) return "Patta per la regola delle 50 mosse";
+  const k = key(st);
+  if (game.states.filter(s => key(s) === k).length >= 3) return "Patta per triplice ripetizione";
+  const rest = st.b.filter(p => p && !/k/i.test(p));
+  if (!rest.length || (rest.length === 1 && /[nb]/i.test(rest[0]))) return "Patta: materiale insufficiente";
+  return null;
+}
+
+// ===================== Stato della partita =====================
+
+let game;                 // { startFen, states: [...], moves: [uci], sans: [...] }
+let flipped = false, selected = null, thinking = false, generation = 0;
+let analysis = null;      // { ply, move, text... } ultima risposta del motore
+let editing = false, editBoard = null, editPiece = "P";
+
+const $ = id => document.getElementById(id);
+const cur = () => game.states[game.states.length - 1];
+const botSide = () => $("botSide").value;
+
+function resetGame(fen) {
+  const st = parseFen(fen);
+  game = { startFen: toFen(st), states: [st], moves: [], sans: [] };
+  selected = null; analysis = null;
+}
+
+// ===================== Disegno =====================
+
+const GLYPH = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
+const squares = [];
+
+function buildBoard() {
+  const board = $("board");
+  for (let i = 0; i < 64; i++) {
+    const d = document.createElement("div");
+    d.className = "sq";
+    d.addEventListener("click", () => clickSquare(displayToSq(i)));
+    d.addEventListener("contextmenu", e => { e.preventDefault(); if (editing) { editBoard[displayToSq(i)] = ""; render(); } });
+    board.appendChild(d);
+    squares.push(d);
+  }
+}
+const displayToSq = i => (flipped ? (i >> 3) * 8 + 7 - (i & 7) : (7 - (i >> 3)) * 8 + (i & 7));
+
+function render() {
+  const st = cur();
+  const b = editing ? editBoard : st.b;
+  const last = !editing && game.moves.length ? findLast() : null;
+  const targets = selected !== null && !editing ? legalMoves(st).filter(m => m.from === selected).map(m => m.to) : [];
+  const checkSq = !editing && inCheck(st) ? kingSq(st.b, st.turn) : -1;
+  squares.forEach((d, i) => {
+    const s = displayToSq(i), p = b[s];
+    let cls = "sq " + ((F(s) + R(s)) % 2 ? "l" : "d");
+    if (last && (s === last.from || s === last.to)) cls += " last";
+    if (s === selected && !editing) cls += " sel";
+    if (s === checkSq) cls += " check";
+    if (targets.includes(s)) cls += p ? " ring" : " dot";
+    d.className = cls;
+    let html = p ? `<span class="pc ${colorOf(p)}">${GLYPH[p.toLowerCase()]}︎</span>` : "";
+    if ((i >> 3) === 7) html += `<span class="co f">${"abcdefgh"[F(s)]}</span>`;
+    if ((i & 7) === 0) html += `<span class="co r">${R(s) + 1}</span>`;
+    d.innerHTML = html;
+  });
+  drawArrow();
+
+  const over = editing ? null : gameOver();
+  $("status").textContent = editing ? "Modifica: scegli un pezzo e tocca le case (tasto destro cancella)"
+    : over ? over
+    : thinking ? "Il bot pensa…"
+    : (st.turn === "w" ? "Muove il bianco" : "Muove il nero") + (inCheck(st) ? " — scacco!" : "");
+  $("suggest").disabled = thinking || !!over || editing;
+  $("stop").disabled = !thinking;
+  $("undo").disabled = editing || game.states.length < 2;
+  $("playBest").classList.toggle("hidden", !(analysis && analysis.ply === game.moves.length && analysis.move && !thinking));
+  renderAnalysis();
+  renderMoves();
+  if (document.activeElement !== $("fen")) $("fen").value = editing ? "" : toFen(st);
+  $("editor").classList.toggle("hidden", !editing);
+  $("edit").disabled = editing;
+}
+
+function findLast() {
+  const prev = game.states[game.states.length - 2];
+  return prev ? findMove(prev, game.moves[game.moves.length - 1]) : null;
+}
+
+function drawArrow() {
+  const svg = $("arrow");
+  const a = !editing && analysis && analysis.ply === game.moves.length && analysis.move && !analysis.played ? analysis.move : null;
+  if (!a) { svg.innerHTML = ""; return; }
+  const xy = s => flipped ? [7 - F(s) + .5, R(s) + .5] : [F(s) + .5, 7 - R(s) + .5];
+  const [x1, y1] = xy(a.from), [x2, y2] = xy(a.to);
+  const len = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / len, uy = (y2 - y1) / len;
+  const hx = x2 - ux * .38, hy = y2 - uy * .38;            // base della punta
+  const w = .2, px = -uy * w, py = ux * w;
+  svg.innerHTML =
+    `<line x1="${x1}" y1="${y1}" x2="${hx}" y2="${hy}" stroke="rgba(30,110,220,.8)" stroke-width=".16" stroke-linecap="round"/>` +
+    `<polygon points="${x2 - ux * .08},${y2 - uy * .08} ${hx + px},${hy + py} ${hx - px},${hy - py}" fill="rgba(30,110,220,.8)"/>`;
+}
+
+function scoreWhite(a) {
+  // Il motore dà il punteggio dal punto di vista di chi muove: lo giriamo dalla parte del bianco.
+  const sign = a.turn === "w" ? 1 : -1;
+  return { kind: a.kind, v: a.value * sign };
+}
+
+function renderAnalysis() {
+  const box = $("analysis");
+  if (!analysis || !analysis.kind) { box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
+  const { kind, v } = scoreWhite(analysis);
+  let text, desc;
+  if (kind === "mate") {
+    text = "#" + v;
+    desc = (v > 0 ? "il bianco" : "il nero") + " dà matto in " + Math.abs(v);
+  } else {
+    const p = v / 100;
+    text = (p > 0 ? "+" : "") + p.toFixed(2);
+    desc = Math.abs(p) < 0.3 ? "posizione pari" : Math.abs(p) < 1 ? "leggero vantaggio " + (p > 0 ? "bianco" : "nero")
+      : Math.abs(p) < 3 ? "vantaggio " + (p > 0 ? "bianco" : "nero") : "netto vantaggio " + (p > 0 ? "bianco" : "nero");
+  }
+  $("eval").textContent = text;
+  $("evalText").textContent = `${desc} · profondità ${analysis.depth}`;
+  $("pv").textContent = analysis.pvText ? (analysis.played ? "Il bot pensava: " : "Linea: ") + analysis.pvText : "";
+}
+
+function renderMoves() {
+  const st0 = game.states[0];
+  let html = "";
+  game.sans.forEach((s, i) => {
+    const st = game.states[i];
+    if (st.turn === "w") html += `<span class="n">${st.full}.</span>`;
+    else if (i === 0) html += `<span class="n">${st0.full}…</span>`;
+    html += `<span class="m">${s}</span>`;
+  });
+  const box = $("moves");
+  box.innerHTML = html || '<span class="muted">Nessuna mossa</span>';
+  box.scrollTop = box.scrollHeight;
+}
+
+/** Variante principale in notazione leggibile. */
+function pvText(st, pv) {
+  const out = [];
+  for (const u of pv.split(" ").filter(Boolean).slice(0, 12)) {
+    const m = findMove(st, u);
+    if (!m) break;
+    if (st.turn === "w") out.push(st.full + ".");
+    else if (!out.length) out.push(st.full + "…");
+    out.push(san(st, m));
+    st = applyMove(st, m);
+  }
+  return out.join(" ");
+}
+
+// ===================== Interazione =====================
+
+function canMove() {
+  const side = botSide();
+  return !thinking && !gameOver() && side !== cur().turn;
+}
+
+function clickSquare(s) {
+  if (editing) {
+    editBoard[s] = editBoard[s] === editPiece || editPiece === "x" ? "" : editPiece;
+    render();
+    return;
+  }
+  if (!canMove()) return;
+  const st = cur(), p = st.b[s];
+  if (selected !== null) {
+    const ms = legalMoves(st).filter(m => m.from === selected && m.to === s);
+    if (ms.length === 1) { play(ms[0]); return; }
+    if (ms.length > 1) { askPromotion(ms); return; }
+  }
+  selected = colorOf(p) === st.turn && s !== selected ? s : null;
+  render();
+}
+
+function askPromotion(ms) {
+  const box = $("promo"), turn = cur().turn;
+  box.innerHTML = "";
+  for (const q of "qrbn") {
+    const btn = document.createElement("button");
+    btn.textContent = GLYPH[q] + "︎";
+    btn.style.color = turn === "w" ? "#fff" : "#151515";
+    btn.style.webkitTextStroke = turn === "w" ? "1.4px #222" : "";
+    btn.onclick = () => { box.style.display = "none"; play(ms.find(m => m.promo === q)); };
+    box.appendChild(btn);
+  }
+  box.onclick = e => { if (e.target === box) { box.style.display = "none"; selected = null; render(); } };
+  box.style.display = "flex";
+}
+
+function play(m, byBot) {
+  const st = cur();
+  game.sans.push(san(st, m));
+  game.moves.push(uciOf(m));
+  game.states.push(applyMove(st, m));
+  selected = null;
+  if (analysis && !byBot) analysis = null;
+  render();
+  setTimeout(maybeBot, 0);
+}
+
+function maybeBot() {
+  if (!editing && !thinking && !gameOver() && botSide() === cur().turn) askEngine(true);
+}
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: "POST", body });
+  return r.json();
+}
+
+async function askEngine(autoplay) {
+  if (thinking) return;
+  thinking = true;
+  const my = ++generation, ply = game.moves.length, st = cur();
+  render();
+  const ms = Math.max(10, Math.round(parseFloat($("time").value || "1") * 1000));
+  let res;
+  try {
+    res = await api("/api/go", `${game.startFen}\n${game.moves.join(" ")}\n${ms}`);
+  } catch (e) {
+    res = { error: "il programma non risponde" };
+  }
+  if (my !== generation) return;            // nel frattempo la partita è cambiata
+  thinking = false;
+  if (res.error) { analysis = null; render(); showError(res.error); return; }
+  const move = findMove(st, res.best);
+  analysis = { ply, move, kind: res.kind, value: res.value, depth: res.depth, turn: st.turn, pvText: pvText(st, res.pv || res.best) };
+  if (autoplay && move && botSide() === st.turn) {
+    analysis.played = true;
+    play(move, true);
+  } else render();
+}
+
+async function cancelThinking() {
+  generation++;
+  if (thinking) {
+    thinking = false;
+    await api("/api/stop", "");
+  }
+}
+
+function showError(text) {
+  $("status").innerHTML = `<span class="err">Errore: ${text.replace(/</g, "&lt;")}</span>`;
+}
+
+// --- pulsanti ---
+
+$("newGame").onclick = async () => {
+  await cancelThinking();
+  resetGame(START);
+  flipped = botSide() === "w";
+  await api("/api/newgame", "");
+  render();
+  maybeBot();
+};
+
+$("undo").onclick = async () => {
+  await cancelThinking();
+  const pop = () => { game.states.pop(); game.moves.pop(); game.sans.pop(); };
+  if (game.states.length > 1) pop();
+  // Contro il bot si torna alla propria mossa.
+  if (botSide() !== "-" && cur().turn === botSide() && game.states.length > 1) pop();
+  selected = null; analysis = null;
+  render();
+  if (game.states.length === 1) maybeBot();
+};
+
+$("flip").onclick = () => { flipped = !flipped; render(); };
+$("suggest").onclick = () => askEngine(false);
+$("stop").onclick = () => api("/api/stop", "");
+$("playBest").onclick = () => { if (analysis && analysis.move) play(analysis.move); };
+$("botSide").onchange = async () => { await cancelThinking(); render(); maybeBot(); };
+
+$("loadFen").onclick = async () => {
+  try {
+    const fen = $("fen").value;
+    await cancelThinking();
+    resetGame(fen);
+    $("fenMsg").textContent = "";
+    $("fen").blur();
+    render();
+    maybeBot();
+  } catch (e) {
+    $("fenMsg").innerHTML = `<span class="err">FEN non valida: ${e}</span>`;
+  }
+};
+$("fen").addEventListener("keydown", e => { if (e.key === "Enter") $("loadFen").click(); });
+$("copyFen").onclick = () => { navigator.clipboard.writeText(toFen(cur())); $("fenMsg").textContent = "FEN copiata"; };
+
+// --- editor ---
+
+function buildPalette() {
+  const pal = $("palette");
+  for (const p of [..."KQRBNP", ..."kqrbnp", "x"]) {
+    const btn = document.createElement("button");
+    btn.dataset.p = p;
+    btn.innerHTML = p === "x" ? "✕" : `<span class="pc ${colorOf(p)}" style="font-size:28px">${GLYPH[p.toLowerCase()]}︎</span>`;
+    btn.title = p === "x" ? "Gomma" : "";
+    btn.onclick = () => { editPiece = p; markPalette(); };
+    pal.appendChild(btn);
+  }
+  markPalette();
+}
+function markPalette() {
+  for (const b of $("palette").children) b.classList.toggle("on", b.dataset.p === editPiece);
+}
+
+$("edit").onclick = async () => {
+  await cancelThinking();
+  editing = true;
+  editBoard = cur().b.slice();
+  $("editTurn").value = cur().turn;
+  selected = null;
+  $("fenMsg").textContent = "";
+  render();
+};
+$("editClear").onclick = () => { editBoard = Array(64).fill(""); render(); };
+$("editStart").onclick = () => { editBoard = parseFen(START).b; render(); };
+$("editCancel").onclick = () => { editing = false; $("fenMsg").textContent = ""; render(); };
+$("editDone").onclick = () => {
+  const st = { b: editBoard.slice(), turn: $("editTurn").value, castling: "KQkq", ep: -1, half: 0, full: 1 };
+  fixCastling(st);
+  const e = invalid(st);
+  if (e) { $("fenMsg").innerHTML = `<span class="err">${e}</span>`; return; }
+  game = { startFen: toFen(st), states: [st], moves: [], sans: [] };
+  analysis = null; editing = false;
+  $("fenMsg").textContent = "Posizione impostata";
+  render();
+  maybeBot();
+};
+
+// --- motore ---
+
+async function loadEngines(info) {
+  const e = info || await api("/api/engines");
+  const sel = $("engine");
+  sel.innerHTML = e.list.length ? e.list.map(n => `<option>${n}</option>`).join("") : "<option value=''>— cartella motori vuota —</option>";
+  sel.value = e.current;
+  $("engineName").innerHTML = e.error ? `<span class="err">${e.error}</span>`
+    : e.name ? "In uso: " + e.name : "Copia un motore UCI (es. acies.exe) nella cartella motori e premi ⟳";
+  return e;
+}
+
+$("engine").onchange = async () => {
+  await cancelThinking();
+  const name = $("engine").value;
+  $("engineName").textContent = "Avvio di " + name + "…";
+  localStorage.setItem("engine", name);
+  await loadEngines(await api("/api/engine", name));
+  render();
+};
+$("refresh").onclick = () => loadEngines();
+
+// --- impostazioni ricordate ---
+for (const id of ["botSide", "time"]) {
+  const saved = localStorage.getItem(id);
+  if (saved !== null) $(id).value = saved;
+  $(id).addEventListener("change", () => localStorage.setItem(id, $(id).value));
+}
+
+// Connessione sempre aperta: quando la finestra si chiude, il programma (e il motore) esce.
+new EventSource("/api/alive");
+
+(async function init() {
+  buildBoard();
+  buildPalette();
+  resetGame(START);
+  flipped = botSide() === "w";
+  render();
+  const e = await loadEngines();
+  const saved = localStorage.getItem("engine");
+  if (saved && saved !== e.current && e.list.includes(saved)) {
+    await loadEngines(await api("/api/engine", saved));
+  }
+  render();
+  maybeBot();
+})();
+</script>
+</body>
+</html>

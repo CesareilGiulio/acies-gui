@@ -1,0 +1,16 @@
+[package]
+name = "acies-gui"
+version = "0.1.0"
+edition = "2024"
+description = "Scacchiera minimale per giocare contro Acies (o qualsiasi motore UCI) e analizzare posizioni"
+publish = false
+
+# Nessuna dipendenza: solo la libreria standard.
+[dependencies]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
