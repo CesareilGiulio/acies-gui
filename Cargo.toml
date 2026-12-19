@@ -2,11 +2,11 @@
 name = "acies-gui"
 version = "0.2.0"
 edition = "2024"
-description = "Scacchiera minimale per giocare contro Acies (o qualsiasi motore UCI) e analizzare posizioni"
+description = "A small chessboard for playing against Acies (or any UCI engine) and analysing positions"
 publish = false
 
-# eframe/egui: finestra nativa che si ridisegna solo quando serve (CPU ~0 da ferma).
-# resvg: disegna i pezzi (SVG nostri, in assets/pieces) alla dimensione giusta.
+# eframe/egui: native window that only repaints when needed (no CPU when idle).
+# resvg: renders the pieces (our own SVGs in assets/pieces) at the right size.
 [dependencies]
 eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "clipboard"] }
 resvg = { version = "0.51", default-features = false }

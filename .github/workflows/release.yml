@@ -1,0 +1,39 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test
+        run: cargo test --release --locked
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $name = "acies-gui-${{ github.ref_name }}-windows-x64"
+          New-Item -ItemType Directory "$name/engines" | Out-Null
+          Copy-Item target/release/acies-gui.exe "$name/"
+          Copy-Item engines/README.txt "$name/engines/"
+          Copy-Item README.md "$name/"
+          Compress-Archive -Path $name -DestinationPath "$name.zip"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $notes = "Windows build. Unzip it, put a UCI engine in the engines folder and run acies-gui.exe."
+          gh release create "${{ github.ref_name }}" "acies-gui-${{ github.ref_name }}-windows-x64.zip" `
+            --title "${{ github.ref_name }}" --notes $notes --generate-notes

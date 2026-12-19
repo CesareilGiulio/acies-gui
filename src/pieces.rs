@@ -1,5 +1,5 @@
-//! I pezzi: disegni SVG nostri (assets/pieces), trasformati in texture alla dimensione
-//! delle case. Si ridisegnano solo quando cambia la dimensione della scacchiera.
+//! Pieces: hand-made SVGs (assets/pieces) turned into textures at the square size.
+//! They are re-rendered only when the board size changes.
 
 use std::collections::HashMap;
 
@@ -19,19 +19,19 @@ fn source(kind: Kind) -> &'static str {
     }
 }
 
-/// Riempimento, contorno e dettagli: bianchi chiari con bordo scuro, neri scuri con dettagli chiari.
+/// Fill, outline and details: light white pieces with a dark outline, dark black pieces with light details.
 fn tree(piece: Piece) -> usvg::Tree {
     let (fill, stroke, detail) = match piece.color {
         Color::White => ("#fbfaf7", "#1c1c1c", "#1c1c1c"),
         Color::Black => ("#2a2a2a", "#0d0d0d", "#e6e6e6"),
     };
     let svg = source(piece.kind).replace("{FILL}", fill).replace("{STROKE}", stroke).replace("{DETAIL}", detail);
-    usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).expect("SVG del pezzo")
+    usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).expect("piece SVG")
 }
 
-/// Pixel RGBA (alfa premoltiplicato) del disegno a `px` × `px`.
+/// RGBA pixels (premultiplied alpha) of the drawing at `px` × `px`.
 fn render(tree: &usvg::Tree, px: u32) -> Vec<u8> {
-    let mut pixmap = tiny_skia::Pixmap::new(px, px).expect("dimensione valida");
+    let mut pixmap = tiny_skia::Pixmap::new(px, px).expect("valid size");
     let scale = px as f32 / tree.size().width();
     resvg::render(tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
     pixmap.take()
@@ -55,7 +55,7 @@ impl PieceSet {
         PieceSet { trees, px: 0, textures: HashMap::new() }
     }
 
-    /// Prepara le texture per case di `px` pixel (arrotondati, per non ridisegnare a ogni pixel).
+    /// Prepares textures for `px`-pixel squares (rounded, so resizing doesn't re-render every pixel).
     pub fn prepare(&mut self, ctx: &egui::Context, px: f32) {
         let px = ((px / 8.0).round() as u32 * 8).clamp(16, 512);
         if px == self.px {
@@ -74,11 +74,11 @@ impl PieceSet {
     }
 }
 
-/// Icona della finestra: il cavallo bianco.
+/// Window icon: the white knight.
 pub fn window_icon() -> egui::IconData {
     let px = 64;
     let mut rgba = render(&tree(Piece::new(Color::White, Kind::Knight)), px);
-    // L'icona vuole l'alfa non premoltiplicato.
+    // The icon wants straight (non-premultiplied) alpha.
     for p in rgba.as_chunks_mut::<4>().0 {
         if let Some(a) = std::num::NonZeroU32::new(p[3] as u32) {
             for c in &mut p[..3] {

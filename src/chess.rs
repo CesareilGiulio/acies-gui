@@ -1,6 +1,6 @@
-//! Regole degli scacchi, quanto basta alla GUI: mosse legali, FEN, notazione, fine partita.
+//! Chess rules, as much as the GUI needs: legal moves, FEN, notation, game end.
 //!
-//! Case 0..63: indice = traversa * 8 + colonna, a1 = 0, h8 = 63.
+//! Squares 0..63: index = rank * 8 + file, a1 = 0, h8 = 63.
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Color {
@@ -124,14 +124,14 @@ const KING: [(i32, i32); 8] = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1
 const ORTHO: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 const DIAG: [(i32, i32); 4] = [(1, 1), (1, -1), (-1, 1), (-1, -1)];
 
-/// La casa spostata di (df, dr), se è sulla scacchiera.
+/// The square shifted by (df, dr), if it's on the board.
 fn offset(s: usize, df: i32, dr: i32) -> Option<usize> {
     let f = file(s) as i32 + df;
     let r = rank(s) as i32 + dr;
     ((0..8).contains(&f) && (0..8).contains(&r)).then(|| (r * 8 + f) as usize)
 }
 
-// Diritti di arrocco.
+// Castling rights.
 const WK: u8 = 1;
 const WQ: u8 = 2;
 const BK: u8 = 4;
@@ -151,10 +151,10 @@ pub struct Position {
 
 impl Position {
     pub fn startpos() -> Position {
-        Position::from_fen(START_FEN).expect("FEN iniziale")
+        Position::from_fen(START_FEN).expect("start FEN")
     }
 
-    /// Una posizione con i pezzi dati: arrocchi dedotti dalla posizione di re e torri.
+    /// A position with the given pieces; castling rights are inferred from where kings and rooks stand.
     pub fn from_board(board: [Option<Piece>; 64], turn: Color) -> Result<Position, String> {
         let mut pos = Position { board, turn, castling: WK | WQ | BK | BQ, ep: None, halfmove: 0, fullmove: 1 };
         pos.fix_castling();
@@ -166,7 +166,7 @@ impl Position {
         let parts: Vec<&str> = fen.split_whitespace().collect();
         let rows: Vec<&str> = parts.first().copied().unwrap_or("").split('/').collect();
         if rows.len() != 8 {
-            return Err("servono 8 traverse separate da /".into());
+            return Err("expected 8 ranks separated by /".into());
         }
         let mut board = [None; 64];
         for (i, row) in rows.iter().enumerate() {
@@ -179,17 +179,17 @@ impl Position {
                     board[r * 8 + f] = Some(p);
                     f += 1;
                 } else {
-                    return Err(format!("carattere non valido: {c}"));
+                    return Err(format!("invalid character: {c}"));
                 }
             }
             if f != 8 {
-                return Err(format!("la traversa {} non ha 8 case", r + 1));
+                return Err(format!("rank {} doesn't have 8 squares", r + 1));
             }
         }
         let turn = match parts.get(1).copied().unwrap_or("w") {
             "w" => Color::White,
             "b" => Color::Black,
-            _ => return Err("il tratto deve essere w o b".into()),
+            _ => return Err("side to move must be w or b".into()),
         };
         let mut castling = 0;
         for c in parts.get(2).copied().unwrap_or("-").chars() {
@@ -253,7 +253,7 @@ impl Position {
         )
     }
 
-    /// Toglie gli arrocchi impossibili (re o torre non nella casa iniziale).
+    /// Drops castling rights that can't apply (king or rook not on its home square).
     fn fix_castling(&mut self) {
         let is = |s: usize, c: Color, k: Kind| self.board[s] == Some(Piece::new(c, k));
         let wk = is(4, Color::White, Kind::King);
@@ -275,19 +275,19 @@ impl Position {
         for c in [Color::White, Color::Black] {
             let kings = self.board.iter().filter(|&&p| p == Some(Piece::new(c, Kind::King))).count();
             if kings != 1 {
-                return Err("serve esattamente un re per parte".into());
+                return Err("each side needs exactly one king".into());
             }
         }
         for f in 0..8 {
             for s in [f, 56 + f] {
                 if matches!(self.board[s], Some(Piece { kind: Kind::Pawn, .. })) {
-                    return Err("non ci possono essere pedoni sulla prima o sull'ottava traversa".into());
+                    return Err("pawns can't stand on the first or eighth rank".into());
                 }
             }
         }
         let them = self.turn.other();
         if self.attacked(self.king_square(them), self.turn) {
-            return Err("il re di chi non muove è sotto scacco".into());
+            return Err("the side not to move is in check".into());
         }
         Ok(())
     }
@@ -300,7 +300,7 @@ impl Position {
         matches!(s.and_then(|s| self.board[s]), Some(p) if p.color == c && kinds.contains(&p.kind))
     }
 
-    /// La casa `s` è attaccata da pezzi del colore `by`?
+    /// Is square `s` attacked by pieces of color `by`?
     pub fn attacked(&self, s: usize, by: Color) -> bool {
         let back = if by == Color::White { -1 } else { 1 };
         if self.is(offset(s, -1, back), by, &[Kind::Pawn]) || self.is(offset(s, 1, back), by, &[Kind::Pawn]) {
@@ -427,7 +427,7 @@ impl Position {
 
     pub fn apply(&self, m: Move) -> Position {
         let mut n = self.clone();
-        let p = self.board[m.from].expect("pezzo da muovere");
+        let p = self.board[m.from].expect("piece to move");
         let captured = self.board[m.to].is_some() || m.en_passant;
         n.board[m.to] = Some(m.promo.map(|k| Piece::new(p.color, k)).unwrap_or(p));
         n.board[m.from] = None;
@@ -471,9 +471,9 @@ impl Position {
         self.legal_moves().into_iter().find(|m| m.uci() == uci)
     }
 
-    /// Notazione algebrica: Nf3, exd5, O-O, e8=Q+
+    /// Algebraic notation: Nf3, exd5, O-O, e8=Q+
     pub fn san(&self, m: Move) -> String {
-        let p = self.board[m.from].expect("pezzo");
+        let p = self.board[m.from].expect("piece");
         let mut s = if m.castle {
             if file(m.to) == 6 { "O-O".into() } else { "O-O-O".into() }
         } else if p.kind == Kind::Pawn {
@@ -516,7 +516,7 @@ impl Position {
         s
     }
 
-    /// Ciò che conta per la ripetizione (l'en passant solo se si può davvero catturare).
+    /// What counts for repetition (en passant only if the capture is actually possible).
     pub fn repetition_key(&self) -> (Vec<Option<Piece>>, Color, u8, Option<usize>) {
         let ep = self.ep.filter(|_| self.legal_moves().iter().any(|m| m.en_passant));
         (self.board.to_vec(), self.turn, self.castling, ep)
@@ -540,7 +540,7 @@ mod tests {
     }
 
     #[test]
-    fn perft_posizioni_note() {
+    fn perft_known_positions() {
         let cases = [
             (START_FEN, 4, 197_281),
             ("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1", 3, 97_862),
@@ -553,13 +553,13 @@ mod tests {
     }
 
     #[test]
-    fn fen_andata_e_ritorno() {
+    fn fen_round_trip() {
         let fen = "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 3 17";
         assert_eq!(Position::from_fen(fen).unwrap().fen(), fen);
     }
 
     #[test]
-    fn notazione() {
+    fn notation() {
         let pos = Position::from_fen("6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1").unwrap();
         assert_eq!(pos.san(pos.find_uci("a1a8").unwrap()), "Ra8#");
         let pos = Position::from_fen("8/P7/8/8/8/8/6k1/4K3 w - - 0 1").unwrap();

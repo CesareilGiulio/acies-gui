@@ -1,7 +1,7 @@
-//! Il motore UCI: un processo figlio con cui si parla per righe di testo.
+//! The UCI engine: a child process we talk to line by line.
 //!
-//! Un thread legge l'output del motore e lo passa alla finestra (svegliandola);
-//! quando il motore non pensa, tutto è fermo in attesa.
+//! A thread reads the engine's output and hands it to the window, waking it up.
+//! While the engine isn't thinking, everything just sits blocked.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -11,9 +11,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Score {
-    /// Centesimi di pedone dal punto di vista di chi muove.
+    /// Centipawns, from the side to move's point of view.
     Cp(i32),
-    /// Matto in N mosse (negativo: chi muove subisce matto).
+    /// Mate in N moves (negative: the side to move gets mated).
     Mate(i32),
 }
 
@@ -44,7 +44,7 @@ pub struct Engine {
     child: Child,
     stdin: ChildStdin,
     lines: Receiver<Line>,
-    /// Quante risposte `bestmove` di ricerche annullate vanno ancora scartate.
+    /// How many `bestmove` replies from cancelled searches still have to be thrown away.
     discard: u32,
     searching: bool,
 }
@@ -63,9 +63,9 @@ impl Engine {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             command.creation_flags(CREATE_NO_WINDOW);
         }
-        let mut child = command.spawn().map_err(|e| format!("non riesco ad avviare {file}: {e}"))?;
-        let stdin = child.stdin.take().expect("stdin del motore");
-        let stdout = child.stdout.take().expect("stdout del motore");
+        let mut child = command.spawn().map_err(|e| format!("can't start {file}: {e}"))?;
+        let stdin = child.stdin.take().expect("engine stdin");
+        let stdout = child.stdout.take().expect("engine stdout");
         let (sender, lines) = mpsc::channel();
         std::thread::spawn(move || {
             for line in BufReader::new(stdout).lines() {
@@ -77,7 +77,7 @@ impl Engine {
                     wake();
                 }
             }
-            wake(); // il canale si chiude: la finestra se ne accorge
+            wake(); // channel closed: let the window notice
         });
         let mut engine = Engine { name: file.clone(), file, child, stdin, lines, discard: 0, searching: false };
         if let Err(e) = engine.handshake() {
@@ -104,8 +104,8 @@ impl Engine {
     fn recv_until(&self, deadline: Instant) -> Result<Line, String> {
         match self.lines.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
             Ok(line) => Ok(line),
-            Err(RecvTimeoutError::Timeout) => Err("non risponde (è un motore UCI?)".into()),
-            Err(RecvTimeoutError::Disconnected) => Err("si è chiuso subito (è un motore UCI?)".into()),
+            Err(RecvTimeoutError::Timeout) => Err("not responding (is it a UCI engine?)".into()),
+            Err(RecvTimeoutError::Disconnected) => Err("quit right away (is it a UCI engine?)".into()),
         }
     }
 
@@ -113,7 +113,7 @@ impl Engine {
         let _ = writeln!(self.stdin, "{command}").and_then(|_| self.stdin.flush());
     }
 
-    /// Avvia una ricerca: `fen` è la posizione di partenza, `moves` le mosse giocate da lì.
+    /// Starts a search: `fen` is the starting position, `moves` the moves played since.
     pub fn go(&mut self, fen: &str, moves: &[String], movetime_ms: u64) {
         self.cancel();
         if moves.is_empty() {
@@ -125,7 +125,7 @@ impl Engine {
         self.searching = true;
     }
 
-    /// Annulla la ricerca in corso: la sua risposta verrà ignorata.
+    /// Cancels the running search; its reply will be ignored.
     pub fn cancel(&mut self) {
         if self.searching {
             self.send("stop");
@@ -134,7 +134,7 @@ impl Engine {
         }
     }
 
-    /// Ferma la ricerca ma ne tiene la risposta (la mossa migliore trovata fin qui).
+    /// Stops the search but keeps its reply (the best move found so far).
     pub fn stop_now(&mut self) {
         if self.searching {
             self.send("stop");
@@ -146,7 +146,7 @@ impl Engine {
         self.send("ucinewgame");
     }
 
-    /// Le novità arrivate dal motore dall'ultima chiamata.
+    /// What the engine said since the last call.
     pub fn poll(&mut self) -> Vec<Update> {
         let mut out = Vec::new();
         loop {
@@ -222,25 +222,25 @@ fn parse_line(line: &str) -> Option<Line> {
         }
         i += 1;
     }
-    // Solo le righe complete (punteggio e variante): le altre non cambiano il risultato.
+    // Only complete lines (score and pv); the others don't change the result.
     Some(Line::Info(Info { depth, score: score?, pv: pv? }))
 }
 
-/// `motori/` accanto all'eseguibile o in una cartella sopra (così funziona anche
-/// lanciando `target/release/acies-gui.exe`); altrimenti quella nella cartella corrente.
+/// `engines/` next to the executable or in a folder above it (so running
+/// `target/release/acies-gui.exe` works too); otherwise the one in the current directory.
 pub fn engines_dir() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
         for dir in exe.ancestors().skip(1).take(4) {
-            let candidate = dir.join("motori");
+            let candidate = dir.join("engines");
             if candidate.is_dir() {
                 return candidate;
             }
         }
     }
-    PathBuf::from("motori")
+    PathBuf::from("engines")
 }
 
-/// I motori disponibili, dal più recente.
+/// Available engines, newest first.
 pub fn list_engines() -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(engines_dir()) else {
         return Vec::new();
@@ -263,14 +263,14 @@ pub fn list_engines() -> Vec<String> {
 mod tests {
     use super::*;
 
-    /// Parla davvero col primo motore di `motori/` (se c'è): handshake, ricerca, annullamento.
+    /// Talks to the first engine in `engines/`, if there is one: handshake, search, cancel.
     #[test]
-    fn ricerca_con_il_motore() {
+    fn search_with_real_engine() {
         let Some(file) = list_engines().into_iter().next() else { return };
-        let mut engine = Engine::start(&engines_dir().join(file), || {}).expect("avvio");
+        let mut engine = Engine::start(&engines_dir().join(file), || {}).expect("start");
         assert!(!engine.name.is_empty());
         let fen = crate::chess::START_FEN;
-        // Una ricerca annullata non deve dare risposta; quella dopo sì.
+        // A cancelled search must not produce a reply; the next one must.
         engine.go(fen, &[], 5_000);
         engine.go(fen, &["e2e4".into()], 200);
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -280,14 +280,14 @@ mod tests {
                 match u {
                     Update::Info(_) => infos += 1,
                     Update::BestMove(m) => best = Some(m),
-                    Update::Died => panic!("motore chiuso"),
+                    Update::Died => panic!("engine quit"),
                 }
             }
             std::thread::sleep(Duration::from_millis(10));
         }
         let best = best.expect("bestmove");
         let after_e4 = crate::chess::Position::startpos().apply(crate::chess::Position::startpos().find_uci("e2e4").unwrap());
-        assert!(after_e4.find_uci(&best).is_some(), "mossa del nero non legale: {best}");
+        assert!(after_e4.find_uci(&best).is_some(), "illegal reply for black: {best}");
         assert!(infos > 0);
     }
 }

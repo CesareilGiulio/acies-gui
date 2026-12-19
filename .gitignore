@@ -1,6 +1,6 @@
 /target
 /.cargo
 /acies-gui.ini
-# I motori sono binari: si copiano a mano, non vanno nella repo.
-/motori/*
-!/motori/LEGGIMI.txt
+# Engines are binaries: copy them in by hand, they stay out of the repo.
+/engines/*
+!/engines/README.txt

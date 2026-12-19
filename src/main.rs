@@ -1,8 +1,8 @@
-//! Acies GUI: una scacchiera minimale per giocare contro un motore UCI o chiedergli
-//! la sua mossa in una posizione qualsiasi.
+//! Acies GUI: a small chessboard for playing a UCI engine or asking it for its move
+//! in any position.
 //!
-//! La finestra (egui) si ridisegna solo quando succede qualcosa: un clic, un movimento
-//! del mouse sulla scacchiera, una riga dal motore. Da ferma non consuma CPU.
+//! The window (egui) only repaints when something happens: a click, the mouse moving
+//! over the board, a line from the engine. Idle, it uses no CPU.
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
@@ -30,7 +30,7 @@ fn main() -> eframe::Result {
     eframe::run_native("Acies", options, Box::new(|cc| Ok(Box::new(App::new(&cc.egui_ctx)))))
 }
 
-// Colori della scacchiera.
+// Board colors.
 const LIGHT: Color32 = Color32::from_rgb(240, 217, 181);
 const DARK: Color32 = Color32::from_rgb(181, 136, 99);
 const LAST_MOVE: Color32 = Color32::from_rgba_premultiplied(150, 151, 30, 110);
@@ -56,19 +56,19 @@ impl Bot {
     }
 }
 
-/// Una ricerca in corso.
+/// A search in progress.
 struct Thinking {
     ply: usize,
     autoplay: bool,
 }
 
-/// L'ultima risposta del motore.
+/// The engine's last answer.
 struct Analysis {
     ply: usize,
     turn: Color,
     best: Option<Move>,
     info: Option<Info>,
-    /// La mossa è già stata giocata dal bot (niente freccia, solo il commento).
+    /// The bot already played the move (no arrow, just the comment).
     played: bool,
 }
 
@@ -80,13 +80,13 @@ struct Editor {
 
 struct App {
     ctx: egui::Context,
-    // partita
+    // game
     history: Vec<Position>,
     moves: Vec<Move>,
     sans: Vec<String>,
     legal: Vec<Move>,
     status: Option<String>,
-    // scacchiera
+    // board
     flipped: bool,
     selected: Option<usize>,
     dragging: Option<usize>,
@@ -101,7 +101,7 @@ struct App {
     thinking: Option<Thinking>,
     live: Option<Info>,
     analysis: Option<Analysis>,
-    // posizione
+    // position
     editor: Option<Editor>,
     fen_text: String,
     message: Option<(String, bool)>,
@@ -157,26 +157,26 @@ impl App {
     }
 
     fn current(&self) -> &Position {
-        self.history.last().expect("almeno una posizione")
+        self.history.last().expect("at least one position")
     }
 
-    /// Da chiamare dopo ogni cambio di posizione.
+    /// Call after every position change.
     fn refresh(&mut self) {
         let pos = self.current().clone();
         self.legal = pos.legal_moves();
         self.selected = None;
         self.promotion = None;
         self.fen_text = pos.fen();
-        let winner = if pos.turn == Color::White { "il nero" } else { "il bianco" };
+        let winner = if pos.turn == Color::White { "Black" } else { "White" };
         let key = pos.repetition_key();
         self.status = if self.legal.is_empty() {
-            Some(if pos.in_check() { format!("Scacco matto: vince {winner}") } else { "Stallo: patta".into() })
+            Some(if pos.in_check() { format!("Checkmate, {winner} wins") } else { "Stalemate, draw".into() })
         } else if pos.halfmove >= 100 {
-            Some("Patta per la regola delle 50 mosse".into())
+            Some("Draw by the fifty-move rule".into())
         } else if self.history.iter().filter(|p| p.repetition_key() == key).count() >= 3 {
-            Some("Patta per triplice ripetizione".into())
+            Some("Draw by threefold repetition".into())
         } else if pos.insufficient_material() {
-            Some("Patta: materiale insufficiente".into())
+            Some("Draw, insufficient material".into())
         } else {
             None
         };
@@ -214,7 +214,7 @@ impl App {
         let moves: Vec<String> = self.moves.iter().map(|m| m.uci()).collect();
         let ms = (self.seconds * 1000.0).round().max(10.0) as u64;
         let Some(engine) = self.engine.as_mut() else {
-            self.message = Some(("Nessun motore: copia un motore UCI nella cartella motori".into(), true));
+            self.message = Some(("No engine loaded: put a UCI engine in the engines folder".into(), true));
             return;
         };
         engine.go(&fen, &moves, ms);
@@ -253,7 +253,7 @@ impl App {
                 Update::Died => {
                     self.engine = None;
                     self.thinking = None;
-                    self.engine_error = "il motore si è chiuso".into();
+                    self.engine_error = "the engine quit".into();
                     return;
                 }
             }
@@ -262,7 +262,7 @@ impl App {
 
     fn switch_engine(&mut self, file: &str) {
         self.cancel();
-        self.engine = None; // chiude il precedente
+        self.engine = None; // closes the previous one
         let ctx = self.ctx.clone();
         match Engine::start(&engine::engines_dir().join(file), move || ctx.request_repaint()) {
             Ok(engine) => {
@@ -304,7 +304,7 @@ impl App {
             }
         };
         pop(self);
-        // Contro il bot si torna alla propria mossa.
+        // Against the bot, go back to your own move.
         if self.bot_to_move() {
             pop(self);
         }
@@ -315,7 +315,7 @@ impl App {
         }
     }
 
-    /// Prova a muovere da `from` a `to`; con la promozione chiede il pezzo.
+    /// Tries to move from `from` to `to`; on promotion it asks for the piece.
     fn try_move(&mut self, from: usize, to: usize) -> bool {
         let candidates: Vec<Move> = self.legal.iter().copied().filter(|m| m.from == from && m.to == to).collect();
         match candidates.len() {
@@ -336,7 +336,7 @@ impl App {
     }
 
     // -----------------------------------------------------------------------
-    // Scacchiera
+    // Board
     // -----------------------------------------------------------------------
 
     fn square_rect(&self, board: Rect, s: usize) -> Rect {
@@ -454,7 +454,7 @@ impl App {
                 }
             }
         }
-        // Coordinate: lettere sull'ultima riga in basso, numeri sulla colonna a sinistra.
+        // Coordinates: letters on the bottom row, numbers on the left column.
         let font = FontId::proportional((sq * 0.17).max(10.0));
         for i in 0..8 {
             let bottom = if self.flipped { 7 - i } else { i };
@@ -467,7 +467,7 @@ impl App {
             let c = if light_square(left) { DARK } else { LIGHT };
             painter.text(r.left_top() + vec2(3.0, 1.0), Align2::LEFT_TOP, rank(left) + 1, font.clone(), c);
         }
-        // Pezzi.
+        // Pieces.
         let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
         for (s, piece) in squares.iter().enumerate() {
             let Some(piece) = piece else { continue };
@@ -480,7 +480,7 @@ impl App {
         if editing {
             return;
         }
-        // Mosse possibili del pezzo scelto.
+        // Legal moves of the selected piece.
         if let Some(from) = self.selected {
             for m in self.legal.iter().filter(|m| m.from == from) {
                 let r = self.square_rect(board, m.to);
@@ -491,7 +491,7 @@ impl App {
                 }
             }
         }
-        // Freccia della mossa consigliata.
+        // Arrow for the suggested move.
         if let Some(a) = &self.analysis
             && a.ply == self.moves.len()
             && !a.played
@@ -505,15 +505,15 @@ impl App {
             painter.line_segment([from, base], Stroke::new(sq * 0.16, ARROW));
             painter.add(egui::Shape::convex_polygon(vec![to, base + side, base - side], ARROW, Stroke::NONE));
         }
-        // Pezzo trascinato, sopra tutto.
+        // Dragged piece, on top of everything.
         if let Some(s) = self.dragging
             && let (Some(piece), Some(p)) = (pos.board[s], ui.ctx().pointer_latest_pos())
         {
             let r = Rect::from_center_size(p, Vec2::splat(sq * 1.05));
-            let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("trascinato"));
+            let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("dragged"));
             ui.ctx().layer_painter(layer).image(self.pieces.texture(piece), r, uv, Color32::WHITE);
         }
-        // Scelta della promozione.
+        // Promotion choice.
         if self.promotion.is_some() {
             painter.rect_filled(board, 0.0, Color32::from_black_alpha(130));
             for (kind, r) in self.promotion_choices(board) {
@@ -523,7 +523,7 @@ impl App {
         }
     }
 
-    /// La valutazione dal punto di vista del bianco da mostrare ora: (punteggio, profondità, in corso).
+    /// The evaluation to show right now, from White's side: (score, depth, still searching).
     fn shown_eval(&self) -> Option<(Score, u32, bool)> {
         if self.thinking.is_some() {
             let info = self.live.as_ref()?;
@@ -556,7 +556,7 @@ impl App {
     }
 
     // -----------------------------------------------------------------------
-    // Pannello laterale
+    // Side panel
     // -----------------------------------------------------------------------
 
     fn side_panel(&mut self, ui: &mut egui::Ui) {
@@ -564,19 +564,19 @@ impl App {
         ui.heading("Acies");
         ui.add_space(4.0);
 
-        // Motore.
+        // Engine.
         let mut switch_to = None;
         ui.horizontal(|ui| {
-            ui.label("Motore");
+            ui.label("Engine");
             let current = self.engine.as_ref().map(|e| e.file.clone()).unwrap_or_else(|| "—".into());
-            egui::ComboBox::from_id_salt("motore").selected_text(&current).width(160.0).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("engine").selected_text(&current).width(160.0).show_ui(ui, |ui| {
                 for e in &self.engines {
                     if ui.selectable_label(*e == current, e).clicked() {
                         switch_to = Some(e.clone());
                     }
                 }
             });
-            if ui.button("Aggiorna").on_hover_text("Rileggi la cartella motori").clicked() {
+            if ui.button("Refresh").on_hover_text("Rescan the engines folder").clicked() {
                 self.engines = engine::list_engines();
             }
         });
@@ -587,62 +587,62 @@ impl App {
         if !self.engine_error.is_empty() {
             ui.colored_label(ERROR, &self.engine_error);
         } else if let Some(e) = &self.engine {
-            ui.weak(format!("In uso: {}", e.name));
+            ui.weak(format!("Loaded: {}", e.name));
         } else {
-            ui.colored_label(ERROR, "Copia un motore UCI (es. acies.exe) nella cartella motori e premi Aggiorna");
+            ui.colored_label(ERROR, "Put a UCI engine (e.g. acies.exe) in the engines folder and press Refresh");
         }
 
         ui.horizontal(|ui| {
-            ui.label("Il bot gioca");
+            ui.label("Bot plays");
             let before = self.bot;
-            ui.selectable_value(&mut self.bot, Bot::Black, "il nero");
-            ui.selectable_value(&mut self.bot, Bot::White, "il bianco");
-            ui.selectable_value(&mut self.bot, Bot::Nobody, "nessuno");
+            ui.selectable_value(&mut self.bot, Bot::Black, "Black");
+            ui.selectable_value(&mut self.bot, Bot::White, "White");
+            ui.selectable_value(&mut self.bot, Bot::Nobody, "nobody");
             if self.bot != before {
                 self.cancel();
                 self.maybe_bot();
             }
         });
-        ui.add(egui::Slider::new(&mut self.seconds, 0.1..=30.0).logarithmic(true).max_decimals(1).text("secondi a mossa"));
+        ui.add(egui::Slider::new(&mut self.seconds, 0.1..=30.0).logarithmic(true).max_decimals(1).text("seconds per move"));
         if self.bot == Bot::Nobody {
-            ui.weak("Analisi: muovi tu entrambi i colori e chiedi la mossa al bot.");
+            ui.weak("Analysis: you move both sides and ask the bot for its move.");
         }
 
         ui.separator();
 
-        // Stato e comandi.
+        // Status and controls.
         let pos = self.current().clone();
         let status = if self.editor.is_some() {
-            "Modifica della posizione".to_string()
+            "Editing the position".to_string()
         } else if let Some(s) = &self.status {
             s.clone()
         } else if self.thinking.is_some() {
-            "Il bot pensa…".to_string()
+            "Bot is thinking…".to_string()
         } else {
-            let side = if pos.turn == Color::White { "Muove il bianco" } else { "Muove il nero" };
-            if pos.in_check() { format!("{side} — scacco!") } else { side.to_string() }
+            let side = if pos.turn == Color::White { "White to move" } else { "Black to move" };
+            if pos.in_check() { format!("{side}, check!") } else { side.to_string() }
         };
         ui.label(RichText::new(status).size(18.0).strong());
 
         ui.horizontal(|ui| {
-            if ui.button("Nuova partita").clicked() {
+            if ui.button("New game").clicked() {
                 self.new_game();
             }
-            if ui.add_enabled(self.editor.is_none() && self.history.len() > 1, egui::Button::new("Indietro")).clicked() {
+            if ui.add_enabled(self.editor.is_none() && self.history.len() > 1, egui::Button::new("Undo")).clicked() {
                 self.undo();
             }
-            if ui.button("Gira").clicked() {
+            if ui.button("Flip").clicked() {
                 self.flipped = !self.flipped;
             }
         });
         ui.horizontal(|ui| {
             let can_ask = self.editor.is_none() && self.status.is_none() && self.thinking.is_none() && self.engine.is_some();
-            let ask = egui::Button::new(RichText::new("Mossa del bot").strong().color(Color32::WHITE))
+            let ask = egui::Button::new(RichText::new("Bot's move").strong().color(Color32::WHITE))
                 .fill(Color32::from_rgb(40, 100, 200));
             if ui.add_enabled(can_ask, ask).clicked() {
                 self.think(false);
             }
-            if ui.add_enabled(self.thinking.is_some(), egui::Button::new("Stop")).on_hover_text("Risponde subito").clicked()
+            if ui.add_enabled(self.thinking.is_some(), egui::Button::new("Stop")).on_hover_text("Answer now").clicked()
                 && let Some(engine) = self.engine.as_mut()
             {
                 engine.stop_now();
@@ -653,29 +653,29 @@ impl App {
                 .filter(|a| a.ply == self.moves.len() && !a.played && self.thinking.is_none() && self.editor.is_none())
                 .and_then(|a| a.best);
             if let Some(m) = best
-                && ui.button("Gioca questa mossa").clicked()
+                && ui.button("Play this move").clicked()
             {
                 self.play(m, false);
             }
         });
 
-        // Valutazione.
+        // Evaluation.
         if let Some((score, depth, live)) = self.shown_eval() {
             let (text, words) = describe(score);
             ui.horizontal(|ui| {
                 ui.label(RichText::new(text).size(24.0).strong());
                 ui.vertical(|ui| {
                     ui.label(words);
-                    ui.weak(format!("profondità {depth}"));
+                    ui.weak(format!("depth {depth}"));
                 });
             });
             let (start, pv, prefix) = if live {
-                (pos.clone(), self.live.as_ref().map(|i| i.pv.clone()).unwrap_or_default(), "Linea")
+                (pos.clone(), self.live.as_ref().map(|i| i.pv.clone()).unwrap_or_default(), "Line")
             } else {
-                let a = self.analysis.as_ref().expect("analisi");
+                let a = self.analysis.as_ref().expect("analysis");
                 let start = self.history.get(a.ply).cloned().unwrap_or_else(|| pos.clone());
                 let pv = a.info.as_ref().map(|i| i.pv.clone()).unwrap_or_default();
-                (start, pv, if a.played { "Il bot pensava" } else { "Linea" })
+                (start, pv, if a.played { "Bot expected" } else { "Line" })
             };
             let line = pv_text(&start, &pv);
             if !line.is_empty() {
@@ -685,17 +685,17 @@ impl App {
 
         ui.separator();
 
-        // Mosse giocate.
-        ui.label(RichText::new("Mosse").strong());
+        // Moves played.
+        ui.label(RichText::new("Moves").strong());
         egui::ScrollArea::vertical()
-            .id_salt("mosse")
+            .id_salt("moves")
             .max_height(140.0)
             .stick_to_bottom(true)
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 let text = move_list(&self.history, &self.sans);
                 if text.is_empty() {
-                    ui.weak("Nessuna mossa");
+                    ui.weak("No moves yet");
                 } else {
                     ui.label(text);
                 }
@@ -703,28 +703,28 @@ impl App {
 
         ui.separator();
 
-        // Posizione.
-        ui.label(RichText::new("Posizione (FEN)").strong());
+        // Position.
+        ui.label(RichText::new("Position (FEN)").strong());
         let fen_edit = ui.add(
             egui::TextEdit::singleline(&mut self.fen_text).desired_width(f32::INFINITY).font(egui::TextStyle::Monospace),
         );
         let enter = fen_edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         ui.horizontal(|ui| {
-            if ui.button("Carica").clicked() || enter {
+            if ui.button("Load").clicked() || enter {
                 match Position::from_fen(&self.fen_text) {
                     Ok(p) => {
                         self.editor = None;
                         self.message = None;
                         self.set_position(p);
                     }
-                    Err(e) => self.message = Some((format!("FEN non valida: {e}"), true)),
+                    Err(e) => self.message = Some((format!("Invalid FEN: {e}"), true)),
                 }
             }
-            if ui.button("Copia").clicked() {
+            if ui.button("Copy").clicked() {
                 ui.ctx().copy_text(pos.fen());
-                self.message = Some(("FEN copiata".into(), false));
+                self.message = Some(("FEN copied".into(), false));
             }
-            if ui.add_enabled(self.editor.is_none(), egui::Button::new("Modifica posizione")).clicked() {
+            if ui.add_enabled(self.editor.is_none(), egui::Button::new("Edit position")).clicked() {
                 self.cancel();
                 self.selected = None;
                 self.message = None;
@@ -745,7 +745,7 @@ impl App {
     }
 
     fn editor_panel(&mut self, ui: &mut egui::Ui) {
-        ui.weak("Scegli un pezzo e clicca le case. Tasto destro: cancella.");
+        ui.weak("Pick a piece, then click squares. Right-click clears a square.");
         let size = vec2(30.0, 30.0);
         for color in [Color::White, Color::Black] {
             ui.horizontal(|ui| {
@@ -764,31 +764,31 @@ impl App {
         let mut cancel = false;
         let editor = self.editor.as_mut().expect("editor");
         ui.horizontal(|ui| {
-            if ui.add(egui::Button::new("Gomma").selected(editor.brush.is_none())).clicked() {
+            if ui.add(egui::Button::new("Eraser").selected(editor.brush.is_none())).clicked() {
                 editor.brush = None;
             }
-            if ui.button("Svuota").clicked() {
+            if ui.button("Clear").clicked() {
                 editor.board = [None; 64];
             }
-            if ui.button("Iniziale").clicked() {
+            if ui.button("Start position").clicked() {
                 editor.board = Position::startpos().board;
             }
         });
         ui.horizontal(|ui| {
-            ui.label("Muove");
-            ui.selectable_value(&mut editor.turn, Color::White, "il bianco");
-            ui.selectable_value(&mut editor.turn, Color::Black, "il nero");
+            ui.label("To move");
+            ui.selectable_value(&mut editor.turn, Color::White, "White");
+            ui.selectable_value(&mut editor.turn, Color::Black, "Black");
         });
         ui.horizontal(|ui| {
-            let ok = egui::Button::new(RichText::new("Fatto").strong().color(Color32::WHITE)).fill(Color32::from_rgb(40, 100, 200));
+            let ok = egui::Button::new(RichText::new("Done").strong().color(Color32::WHITE)).fill(Color32::from_rgb(40, 100, 200));
             done = ui.add(ok).clicked();
-            cancel = ui.button("Annulla").clicked();
+            cancel = ui.button("Cancel").clicked();
         });
         if done {
             match Position::from_board(editor.board, editor.turn) {
                 Ok(p) => {
                     self.editor = None;
-                    self.message = Some(("Posizione impostata".into(), false));
+                    self.message = Some(("Position set".into(), false));
                     self.set_position(p);
                 }
                 Err(e) => self.message = Some((e, true)),
@@ -817,7 +817,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.poll_engine();
 
-        egui::Panel::right("pannello").resizable(false).exact_size(330.0).show(ui, |ui| {
+        egui::Panel::right("side").resizable(false).exact_size(330.0).show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| self.side_panel(ui));
         });
         egui::CentralPanel::default_margins().show(ui, |ui| {
@@ -847,28 +847,28 @@ fn white_score(score: Score, turn: Color) -> Score {
     }
 }
 
-/// "+0.35" e "leggero vantaggio bianco".
+/// "+0.35" and "slight edge for White".
 fn describe(score: Score) -> (String, String) {
     match score {
         Score::Mate(n) => {
-            let who = if n > 0 { "il bianco" } else { "il nero" };
-            (format!("#{n}"), format!("{who} dà matto in {}", n.abs()))
+            let who = if n > 0 { "White" } else { "Black" };
+            (format!("#{n}"), format!("{who} mates in {}", n.abs()))
         }
         Score::Cp(cp) => {
             let p = cp as f32 / 100.0;
-            let side = if p > 0.0 { "bianco" } else { "nero" };
+            let side = if p > 0.0 { "White" } else { "Black" };
             let words = match p.abs() {
-                x if x < 0.3 => "posizione pari".to_string(),
-                x if x < 1.0 => format!("leggero vantaggio {side}"),
-                x if x < 3.0 => format!("vantaggio {side}"),
-                _ => format!("netto vantaggio {side}"),
+                x if x < 0.3 => "about equal".to_string(),
+                x if x < 1.0 => format!("slight edge for {side}"),
+                x if x < 3.0 => format!("{side} is better"),
+                _ => format!("{side} is winning"),
             };
             (format!("{p:+.2}"), words)
         }
     }
 }
 
-/// Variante principale in notazione leggibile (al massimo 12 semimosse).
+/// Principal variation in readable notation (at most 12 plies).
 fn pv_text(start: &Position, pv: &[String]) -> String {
     let mut pos = start.clone();
     let mut out = Vec::new();
@@ -900,7 +900,7 @@ fn move_list(history: &[Position], sans: &[String]) -> String {
     out
 }
 
-/// Preferenze ricordate fra un avvio e l'altro (file di testo accanto alla cartella motori).
+/// Preferences kept between runs (a text file next to the engines folder).
 struct Settings {
     engine: String,
     bot: Bot,
@@ -923,15 +923,15 @@ impl Settings {
             let Some((key, value)) = line.split_once('=') else { continue };
             let value = value.trim();
             match key.trim() {
-                "motore" => s.engine = value.to_string(),
+                "engine" => s.engine = value.to_string(),
                 "bot" => {
                     s.bot = match value {
-                        "bianco" => Bot::White,
-                        "nessuno" => Bot::Nobody,
+                        "white" => Bot::White,
+                        "none" => Bot::Nobody,
                         _ => Bot::Black,
                     }
                 }
-                "secondi" => s.seconds = value.parse::<f32>().unwrap_or(1.0).clamp(0.1, 30.0),
+                "seconds" => s.seconds = value.parse::<f32>().unwrap_or(1.0).clamp(0.1, 30.0),
                 _ => {}
             }
         }
@@ -940,10 +940,10 @@ impl Settings {
 
     fn to_text(&self) -> String {
         let bot = match self.bot {
-            Bot::White => "bianco",
-            Bot::Black => "nero",
-            Bot::Nobody => "nessuno",
+            Bot::White => "white",
+            Bot::Black => "black",
+            Bot::Nobody => "none",
         };
-        format!("motore={}\nbot={bot}\nsecondi={:.1}\n", self.engine, self.seconds)
+        format!("engine={}\nbot={bot}\nseconds={:.1}\n", self.engine, self.seconds)
     }
 }
