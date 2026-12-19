@@ -1,4 +1,6 @@
 /target
+/.cargo
+/acies-gui.ini
 # I motori sono binari: si copiano a mano, non vanno nella repo.
 /motori/*
 !/motori/LEGGIMI.txt
